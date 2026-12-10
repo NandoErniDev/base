@@ -54,17 +54,26 @@ let actx = null, master = null, noiseBuf = null, muted = false;
 const sfxTime = {};
 
 function initAudio() {
-  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  actx = new AC();
-  master = actx.createGain();
-  master.gain.value = muted ? 0 : 0.5;
-  master.connect(actx.destination);
-  const len = Math.floor(actx.sampleRate * 0.7);
-  noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
-  const d = noiseBuf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  try {
+    if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ac = new AC();
+    const gain = ac.createGain();
+    gain.gain.value = muted ? 0 : 0.5;
+    gain.connect(ac.destination);
+    const len = Math.floor(ac.sampleRate * 0.7);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    actx = ac;
+    master = gain;
+    noiseBuf = buf;
+  } catch (err) {
+    actx = null;
+    master = null;
+    noiseBuf = null;
+  }
 }
 function throttle(name, gap) {
   const now = performance.now() / 1000;
@@ -2306,7 +2315,7 @@ window.addEventListener('keydown', e => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'enter'].includes(k)) e.preventDefault();
   if (k === 'enter') {
     if (game.over) { resetGame(); return; }
-    if (game.phase === 'build') { initAudio(); startWave(true); return; }
+    if (game.phase === 'build') { startWave(true); initAudio(); return; }
   }
   keys.add(k === ' ' ? ' ' : k);
   initAudio();
@@ -2333,7 +2342,7 @@ window.addEventListener('keyup', e => {
   keys.delete(e.key.toLowerCase() === ' ' ? ' ' : e.key.toLowerCase());
 });
 
-ui.startwave.addEventListener('click', () => { initAudio(); if (game.phase === 'build') startWave(true); });
+ui.startwave.addEventListener('click', () => { if (game.phase === 'build') startWave(true); initAudio(); });
 ui.mute.addEventListener('click', () => {
   muted = !muted;
   initAudio();
