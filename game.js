@@ -167,6 +167,7 @@ const cam = { x: CORE_CX, y: CORE_CY, zoom: 1 };
 const view = { w: window.innerWidth, h: window.innerHeight };
 const keys = new Set();
 const mouse = { x: 0, y: 0, wx: 0, wy: 0, tx: -1, ty: -1 };
+const drag = { down: false, moved: false, button: 0, sx: 0, sy: 0, lx: 0, ly: 0 };
 
 function defaultGame() {
   return {
@@ -305,6 +306,87 @@ function buildBackground() {
   g.strokeStyle = 'rgba(60,230,205,0.18)';
   g.lineWidth = 2;
   g.strokeRect(10, 10, WORLD_W - 20, WORLD_H - 20);
+
+  // base apron: approach roads
+  const ax = CORE_CX - 110, ay = CORE_CY - 110;
+  g.fillStyle = '#0a1219';
+  g.fillRect(CORE_CX - 22, ay - 70, 44, 80);
+  g.fillRect(CORE_CX - 22, ay + 200, 44, 80);
+  g.fillRect(ax - 70, CORE_CY - 22, 80, 44);
+  g.fillRect(ax + 200, CORE_CY - 22, 80, 44);
+  g.strokeStyle = 'rgba(120,180,220,0.12)';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(CORE_CX - 22, ay - 70); g.lineTo(CORE_CX - 22, ay);
+  g.moveTo(CORE_CX + 22, ay - 70); g.lineTo(CORE_CX + 22, ay);
+  g.moveTo(CORE_CX - 22, ay + 220); g.lineTo(CORE_CX - 22, ay + 290);
+  g.moveTo(CORE_CX + 22, ay + 220); g.lineTo(CORE_CX + 22, ay + 290);
+  g.moveTo(ax - 70, CORE_CY - 22); g.lineTo(ax, CORE_CY - 22);
+  g.moveTo(ax - 70, CORE_CY + 22); g.lineTo(ax, CORE_CY + 22);
+  g.moveTo(ax + 220, CORE_CY - 22); g.lineTo(ax + 290, CORE_CY - 22);
+  g.moveTo(ax + 220, CORE_CY + 22); g.lineTo(ax + 290, CORE_CY + 22);
+  g.stroke();
+  g.setLineDash([8, 10]);
+  g.strokeStyle = 'rgba(200,170,60,0.22)';
+  g.beginPath();
+  g.moveTo(CORE_CX, ay - 70); g.lineTo(CORE_CX, ay);
+  g.moveTo(CORE_CX, ay + 220); g.lineTo(CORE_CX, ay + 290);
+  g.moveTo(ax - 70, CORE_CY); g.lineTo(ax, CORE_CY);
+  g.moveTo(ax + 220, CORE_CY); g.lineTo(ax + 290, CORE_CY);
+  g.stroke();
+  g.setLineDash([]);
+
+  // octagonal pad
+  g.fillStyle = '#0b131b';
+  poly(g, CORE_CX, CORE_CY, 112, 8, Math.PI / 8);
+  g.fill();
+  g.fillStyle = 'rgba(28,45,60,0.62)';
+  poly(g, CORE_CX, CORE_CY, 106, 8, Math.PI / 8);
+  g.fill();
+
+  g.save();
+  poly(g, CORE_CX, CORE_CY, 106, 8, Math.PI / 8);
+  g.clip();
+  g.strokeStyle = 'rgba(120,175,215,0.09)';
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let i = -3; i <= 3; i++) {
+    g.moveTo(CORE_CX + i * 40 + 0.5, CORE_CY - 110);
+    g.lineTo(CORE_CX + i * 40 + 0.5, CORE_CY + 110);
+    g.moveTo(CORE_CX - 110, CORE_CY + i * 40 + 0.5);
+    g.lineTo(CORE_CX + 110, CORE_CY + i * 40 + 0.5);
+  }
+  g.stroke();
+  g.restore();
+
+  g.strokeStyle = 'rgba(90,170,220,0.30)';
+  g.lineWidth = 2;
+  poly(g, CORE_CX, CORE_CY, 112, 8, Math.PI / 8);
+  g.stroke();
+
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    g.save();
+    g.translate(CORE_CX + Math.cos(a) * 104, CORE_CY + Math.sin(a) * 104);
+    g.rotate(a + Math.PI / 2);
+    g.fillStyle = 'rgba(200,160,40,0.4)';
+    for (let k = -2; k <= 2; k++) g.fillRect(k * 8 - 2, -7, 3, 14);
+    g.restore();
+  }
+
+  g.strokeStyle = 'rgba(70,240,210,0.14)';
+  g.lineWidth = 3;
+  g.beginPath(); g.arc(CORE_CX, CORE_CY, 92, 0, TAU); g.stroke();
+  g.setLineDash([10, 12]);
+  g.strokeStyle = 'rgba(120,200,235,0.12)';
+  g.lineWidth = 2;
+  g.beginPath(); g.arc(CORE_CX, CORE_CY, 100, 0, TAU); g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = 'rgba(130,195,225,0.28)';
+  g.font = '700 11px ui-monospace, Menlo, monospace';
+  g.textAlign = 'center';
+  g.fillText('SECTOR 7', CORE_CX, ay + 208);
+  g.textAlign = 'left';
 
   // core plaza
   const plaza = g.createRadialGradient(CORE_CX, CORE_CY, 20, CORE_CX, CORE_CY, TILE * 5.5);
@@ -1420,55 +1502,191 @@ function drawBar(x, y, w, h, frac, color, border) {
 function drawCore(t) {
   const b = core;
   const cx = b.cx, cy = b.cy;
-  const R = 62;
   const frac = clamp(b.hp / b.maxHp, 0, 1);
   const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
   const danger = frac < 0.35;
   const col = danger ? '255,90,110' : '70,240,210';
 
+  // ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 14, 84, 48, 0, 0, TAU);
+  ctx.fill();
+
+  // outer energy ring
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  const grd = ctx.createRadialGradient(cx, cy, 10, cx, cy, R * 1.7);
-  grd.addColorStop(0, `rgba(${col},${0.18 + pulse * 0.12})`);
-  grd.addColorStop(1, `rgba(${col},0)`);
-  ctx.fillStyle = grd;
-  ctx.fillRect(cx - R * 2, cy - R * 2, R * 4, R * 4);
+  ctx.translate(cx, cy);
+  ctx.rotate(-t * 0.25);
+  ctx.strokeStyle = `rgba(${col},0.22)`;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([14, 12]);
+  ctx.beginPath();
+  ctx.arc(0, 0, 88, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
   ctx.restore();
 
-  // base plate
-  ctx.fillStyle = '#0b1219';
-  poly(ctx, cx, cy, R, 6, Math.PI / 6);
+  // platform
+  ctx.fillStyle = '#0a1118';
+  poly(ctx, cx, cy, 78, 8, Math.PI / 8);
   ctx.fill();
-  ctx.strokeStyle = `rgba(${col},0.5)`;
+  ctx.strokeStyle = 'rgba(120,180,220,0.25)';
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.fillStyle = '#111b25';
-  poly(ctx, cx, cy, R - 7, 6, Math.PI / 6);
+  ctx.fillStyle = '#111c26';
+  poly(ctx, cx, cy, 70, 8, Math.PI / 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(90,150,190,0.20)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // panel seams + bolts
+  ctx.strokeStyle = 'rgba(5,10,16,0.55)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + Math.PI / 8;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 30, cy + Math.sin(a) * 30);
+    ctx.lineTo(cx + Math.cos(a) * 70, cy + Math.sin(a) * 70);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(160,200,230,0.35)';
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + Math.PI / 8;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * 66, cy + Math.sin(a) * 66, 1.6, 0, TAU);
+    ctx.fill();
+  }
+
+  // hazard chevrons
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2;
+    ctx.save();
+    ctx.translate(cx + Math.cos(a) * 73, cy + Math.sin(a) * 73);
+    ctx.rotate(a);
+    ctx.fillStyle = 'rgba(200,160,40,0.5)';
+    for (let k = -1; k <= 1; k++) ctx.fillRect(k * 7 - 2, -6, 3, 12);
+    ctx.restore();
+  }
+
+  // radar module (top-left)
+  ctx.save();
+  ctx.translate(cx - 40, cy - 40);
+  ctx.fillStyle = '#0d1720';
+  rr(ctx, -12, -10, 24, 20, 4); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,180,220,0.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#1b2b38';
+  ctx.beginPath(); ctx.arc(0, 0, 7, 0, TAU); ctx.fill();
+  ctx.rotate(t * 0.8);
+  ctx.fillStyle = '#3a5670';
+  ctx.beginPath(); ctx.ellipse(0, -7, 4.5, 10, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(160,220,255,0.55)';
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -16); ctx.stroke();
+  ctx.restore();
+
+  // antenna module (top-right)
+  ctx.save();
+  ctx.translate(cx + 40, cy - 40);
+  ctx.fillStyle = '#0d1720';
+  rr(ctx, -10, -8, 20, 16, 3); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,180,220,0.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.strokeStyle = '#3a5670';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(0, -20); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-5, -13); ctx.lineTo(5, -13); ctx.stroke();
+  const blink = 0.5 + 0.5 * Math.sin(t * 4);
+  ctx.fillStyle = `rgba(255,80,90,${0.35 + blink * 0.65})`;
+  ctx.beginPath(); ctx.arc(0, -22, 2.4, 0, TAU); ctx.fill();
+  ctx.restore();
+
+  // generator module (bottom-left)
+  ctx.save();
+  ctx.translate(cx - 40, cy + 40);
+  ctx.fillStyle = '#0d1720';
+  rr(ctx, -12, -10, 24, 20, 4); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,180,220,0.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#1b2b38';
+  rr(ctx, -8, -6, 16, 12, 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,170,70,0.75)';
+  for (let k = 0; k < 3; k++) ctx.fillRect(-6 + k * 5, -3, 3, 6);
+  ctx.restore();
+
+  // shield emitter (bottom-right)
+  ctx.save();
+  ctx.translate(cx + 40, cy + 40);
+  ctx.fillStyle = '#0d1720';
+  rr(ctx, -12, -10, 24, 20, 4); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,180,220,0.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(${col},0.75)`;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, 7 + Math.sin(t * 3) * 1.5, 0, TAU); ctx.stroke();
+  ctx.fillStyle = `rgba(${col},0.9)`;
+  ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, TAU); ctx.fill();
+  ctx.restore();
+
+  // cables from modules to the reactor
+  ctx.strokeStyle = 'rgba(70,110,140,0.5)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 30, cy + Math.sin(a) * 30);
+    ctx.lineTo(cx + Math.cos(a) * 44, cy + Math.sin(a) * 44);
+    ctx.stroke();
+  }
+
+  // reactor glow
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const grd = ctx.createRadialGradient(cx, cy, 6, cx, cy, 70);
+  grd.addColorStop(0, `rgba(${col},${0.22 + pulse * 0.14})`);
+  grd.addColorStop(1, `rgba(${col},0)`);
+  ctx.fillStyle = grd;
+  ctx.fillRect(cx - 80, cy - 80, 160, 160);
+  ctx.restore();
+
+  // reactor housing
+  ctx.fillStyle = '#0b1219';
+  poly(ctx, cx, cy, 42, 6, Math.PI / 6);
+  ctx.fill();
+  ctx.strokeStyle = `rgba(${col},0.55)`;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#131f2a';
+  poly(ctx, cx, cy, 35, 6, Math.PI / 6);
   ctx.fill();
 
   // rotating rings
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(t * 0.4);
+  ctx.rotate(t * 0.5);
   for (let i = 0; i < 3; i++) {
-    ctx.strokeStyle = `rgba(${col},${0.5 - i * 0.12})`;
-    ctx.lineWidth = 3 - i * 0.6;
+    ctx.strokeStyle = `rgba(${col},${0.55 - i * 0.13})`;
+    ctx.lineWidth = 2.6 - i * 0.5;
     ctx.beginPath();
-    ctx.arc(0, 0, 44 - i * 7, i * 0.8, i * 0.8 + 1.9);
+    ctx.arc(0, 0, 28 - i * 5, i * 0.9, i * 0.9 + 1.8);
     ctx.stroke();
   }
   ctx.restore();
 
-  // inner core
+  // core glow
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const coreGrd = ctx.createRadialGradient(cx, cy, 1, cx, cy, 28);
+  const coreGrd = ctx.createRadialGradient(cx, cy, 1, cx, cy, 22);
   coreGrd.addColorStop(0, '#ffffff');
   coreGrd.addColorStop(0.35, `rgba(${col},0.9)`);
   coreGrd.addColorStop(1, `rgba(${col},0)`);
   ctx.fillStyle = coreGrd;
   ctx.beginPath();
-  ctx.arc(cx, cy, 28 + pulse * 3, 0, TAU);
+  ctx.arc(cx, cy, 22 + pulse * 3, 0, TAU);
   ctx.fill();
   ctx.restore();
 
@@ -1476,34 +1694,11 @@ function drawCore(t) {
   ctx.translate(cx, cy);
   ctx.rotate(-t * 0.9);
   ctx.fillStyle = '#eafffb';
-  poly(ctx, 0, 0, 15 + pulse * 1.5, 4, 0.4);
+  poly(ctx, 0, 0, 11 + pulse * 1.2, 4, 0.4);
   ctx.fill();
   ctx.fillStyle = `rgba(${col},0.95)`;
-  poly(ctx, 0, 0, 10, 4, 0.4);
+  poly(ctx, 0, 0, 7, 4, 0.4);
   ctx.fill();
-  ctx.restore();
-
-  // brackets
-  ctx.strokeStyle = 'rgba(160,210,240,0.25)';
-  ctx.lineWidth = 3;
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2 + Math.PI / 4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R + 3, a - 0.2, a + 0.2);
-    ctx.stroke();
-  }
-
-  // outer energy ring
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-t * 0.25);
-  ctx.strokeStyle = `rgba(${col},0.30)`;
-  ctx.lineWidth = 2;
-  ctx.setLineDash([14, 10]);
-  ctx.beginPath();
-  ctx.arc(0, 0, R + 14, 0, TAU);
-  ctx.stroke();
-  ctx.setLineDash([]);
   ctx.restore();
 
   // light rays
@@ -1511,12 +1706,12 @@ function drawCore(t) {
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 4; i++) {
     const a = t * 0.5 + i * Math.PI / 2;
-    const len = R * 1.35 + Math.sin(t * 2 + i) * 6;
+    const len = 58 + Math.sin(t * 2 + i) * 5;
     const ray = ctx.createLinearGradient(cx, cy, cx + Math.cos(a) * len, cy + Math.sin(a) * len);
-    ray.addColorStop(0, `rgba(${col},0.20)`);
+    ray.addColorStop(0, `rgba(${col},0.18)`);
     ray.addColorStop(1, `rgba(${col},0)`);
     ctx.strokeStyle = ray;
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
@@ -1524,7 +1719,38 @@ function drawCore(t) {
   }
   ctx.restore();
 
-  drawBar(cx - 62, cy - R - 14, 124, 6, frac, danger ? '#ff4d5e' : '#46f0d2', true);
+  // floodlights on the platform edge
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2;
+    const lx = cx + Math.cos(a) * 74, ly = cy + Math.sin(a) * 74;
+    ctx.fillStyle = '#0b141c';
+    ctx.beginPath(); ctx.arc(lx, ly, 3.4, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,240,190,0.85)';
+    ctx.beginPath(); ctx.arc(lx, ly, 1.6, 0, TAU); ctx.fill();
+  }
+
+  // steam from the generator
+  for (let k = 0; k < 3; k++) {
+    const ph = (t * 0.45 + k / 3) % 1;
+    ctx.globalAlpha = (1 - ph) * 0.18;
+    ctx.fillStyle = '#cfe6f5';
+    ctx.beginPath();
+    ctx.arc(cx - 40 + Math.sin(ph * 6) * 4, cy + 30 - ph * 30, 3 + ph * 8, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // corner beacons
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    const bl = 0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.7);
+    ctx.fillStyle = `rgba(${col},${0.25 + bl * 0.6})`;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * 68, cy + Math.sin(a) * 68, 2, 0, TAU);
+    ctx.fill();
+  }
+
+  drawBar(cx - 62, cy - 96, 124, 6, frac, danger ? '#ff4d5e' : '#46f0d2', true);
 }
 
 /* ---------------- structures ---------------- */
@@ -2262,32 +2488,42 @@ function resetGame() {
 /* ============================================================
    INPUT
    ============================================================ */
-canvas.addEventListener('pointerdown', e => {
-  initAudio();
+function handleCanvasClick(clientX, clientY) {
   if (game.over) return;
-  if (e.button === 2) return;
-  const w = screenToWorld(e.clientX, e.clientY);
+  const w = screenToWorld(clientX, clientY);
   const tx = Math.floor(w.x / TILE), ty = Math.floor(w.y / TILE);
   if (game.buildType) {
     tryPlace(tx, ty);
-    if (!keys.has('shift')) { /* selection stays for fast building */ }
-  } else {
-    let hit = null;
-    for (const b of buildings) {
-      if (b.dead) continue;
-      if (w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h) hit = b;
-    }
-    if (hit) showMenu(hit);
-    else { game.selected = null; hideMenu(); }
+    return;
   }
-});
+  let hit = null;
+  for (const b of buildings) {
+    if (b.dead) continue;
+    if (w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h) hit = b;
+  }
+  if (hit) showMenu(hit);
+  else { game.selected = null; hideMenu(); }
+}
 
-canvas.addEventListener('contextmenu', e => {
-  e.preventDefault();
+function cancelBuild() {
   game.buildType = null;
   game.selected = null;
   hideMenu();
+}
+
+canvas.addEventListener('pointerdown', e => {
+  initAudio();
+  if (game.over) return;
+  drag.down = true;
+  drag.moved = false;
+  drag.button = e.button;
+  drag.sx = e.clientX; drag.sy = e.clientY;
+  drag.lx = e.clientX; drag.ly = e.clientY;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  if (e.button === 1) e.preventDefault();
 });
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 
 window.addEventListener('pointermove', e => {
   mouse.x = e.clientX; mouse.y = e.clientY;
@@ -2295,7 +2531,36 @@ window.addEventListener('pointermove', e => {
   mouse.wx = w.x; mouse.wy = w.y;
   mouse.tx = Math.floor(w.x / TILE);
   mouse.ty = Math.floor(w.y / TILE);
+
+  if (drag.down) {
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) {
+      drag.moved = true;
+      canvas.style.cursor = 'grabbing';
+    }
+    if (drag.moved) {
+      cam.x -= (e.clientX - drag.lx) / cam.zoom;
+      cam.y -= (e.clientY - drag.ly) / cam.zoom;
+      clampCamera();
+      drag.lx = e.clientX; drag.ly = e.clientY;
+    }
+  }
   if (game.selected) updateMenu();
+});
+
+window.addEventListener('pointerup', e => {
+  if (!drag.down) return;
+  drag.down = false;
+  canvas.style.cursor = '';
+  if (drag.moved) return;
+  if (e.button === 2) { cancelBuild(); return; }
+  if (e.button !== 0) return;
+  handleCanvasClick(e.clientX, e.clientY);
+});
+
+window.addEventListener('pointercancel', () => {
+  drag.down = false;
+  drag.moved = false;
+  canvas.style.cursor = '';
 });
 
 canvas.addEventListener('wheel', e => {
@@ -2327,7 +2592,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (k === ' ') {
-    if (game.phase === 'build' && !game.over) startWave(true);
+    if (game.phase === 'build' && !game.over) { startWave(true); initAudio(); }
     return;
   }
   const n = parseInt(k, 10);
@@ -2342,16 +2607,17 @@ window.addEventListener('keyup', e => {
   keys.delete(e.key.toLowerCase() === ' ' ? ' ' : e.key.toLowerCase());
 });
 
-ui.startwave.addEventListener('click', () => { if (game.phase === 'build') startWave(true); initAudio(); });
+ui.startwave.addEventListener('click', () => { if (game.phase === 'build') startWave(true); initAudio(); ui.startwave.blur(); });
 ui.mute.addEventListener('click', () => {
   muted = !muted;
   initAudio();
   if (master) master.gain.value = muted ? 0 : 0.5;
   ui.mute.classList.toggle('off', muted);
   ui.mute.textContent = muted ? 'MUTED' : 'SFX';
+  ui.mute.blur();
 });
-ui.bmUpgrade.addEventListener('click', () => { if (game.selected) tryUpgrade(game.selected); });
-ui.bmSell.addEventListener('click', () => { if (game.selected) sellBuilding(game.selected); });
+ui.bmUpgrade.addEventListener('click', () => { if (game.selected) tryUpgrade(game.selected); ui.bmUpgrade.blur(); });
+ui.bmSell.addEventListener('click', () => { if (game.selected) sellBuilding(game.selected); ui.bmSell.blur(); });
 ui.restart.addEventListener('click', () => { initAudio(); resetGame(); });
 
 window.addEventListener('resize', () => { resize(); if (game.selected) updateMenu(); });
