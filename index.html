@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CORE GUARD — Base Defense</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<header id="topbar">
+  <div class="brand">CORE<span>GUARD</span></div>
+
+  <div class="stat" title="Eisen">
+    <i class="glyph iron"></i><b id="iron">0</b>
+  </div>
+  <div class="stat" title="Energie-Kristalle">
+    <i class="glyph crystal"></i><b id="crystal">0</b>
+  </div>
+  <div class="corestat" title="Kern-Integrität">
+    <span>CORE</span>
+    <div class="bar"><i id="corefill"></i></div>
+    <b id="coretext">100%</b>
+  </div>
+
+  <div class="spacer"></div>
+
+  <div class="phasebox">
+    <div id="phaselabel">BAUPHASE</div>
+    <div id="timer">35</div>
+    <div id="enemycount"></div>
+  </div>
+
+  <div class="wavebox">WELLE <b id="wave">1</b></div>
+
+  <button id="startwave" class="btn primary">Welle starten<em id="bonus">+0</em></button>
+  <button id="mute" class="btn ghost" title="Ton stumm schalten">SFX</button>
+</header>
+
+<div id="bossbar" class="hidden">
+  <span id="bossname">BOSS</span>
+  <div class="bar"><i id="bossfill"></i></div>
+</div>
+
+<footer id="bottombar">
+  <div id="builder"></div>
+  <div class="hint">
+    <span><b>Linksklick</b> bauen / auswählen</span>
+    <span><b>Rechtsklick</b> · <b>ESC</b> abbrechen</span>
+    <span><b>WASD</b> Kamera</span>
+    <span><b>Mausrad</b> Zoom</span>
+    <span><b>1–6</b> Gebäude</span>
+  </div>
+</footer>
+
+<div id="bmenu" class="hidden">
+  <div class="bmenu-head">
+    <b id="bm-name">Turm</b>
+    <span id="bm-lvl">Stufe 1</span>
+  </div>
+  <div id="bm-stats"></div>
+  <button id="bm-upgrade" class="btn small">Upgrade</button>
+  <button id="bm-sell" class="btn small danger">Abreißen</button>
+</div>
+
+<div id="toast"></div>
+
+<div id="over" class="hidden">
+  <div class="over-card">
+    <div class="over-tag">SYSTEM AUSFALL</div>
+    <h1>CORE ZERSTÖRT</h1>
+    <p>Du hast <b id="over-waves">0</b> Wellen überstanden.</p>
+    <button id="restart" class="btn primary">Neustart</button>
+  </div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
