@@ -139,7 +139,7 @@ body::after{
   white-space:nowrap;
 }
 .hint b{color:#9fb8cc;font-weight:600}
-@media (max-width:900px){.hint{display:none}.brand{display:none}}
+@media (max-width:940px){.hint{display:none}.brand{display:none}}
 @media (max-width:760px){
   .corestat,.wavebox{display:none}
   #builder{gap:6px;padding:6px}

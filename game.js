@@ -2353,7 +2353,6 @@ function cycleBuild(dir) {
   const i = TYPES.indexOf(game.buildType);
   const next = i < 0 ? (dir > 0 ? 0 : n - 1) : (i + dir + n) % n;
   pickType(TYPES[next]);
-  SFX.pick();
 }
 
 function pickType(type, fromClick) {
@@ -2361,12 +2360,14 @@ function pickType(type, fromClick) {
   if (game.over) return;
   paint.active = false;
   paint.broke = false;
+  wheelAcc = 0;
   if (game.buildType === type) game.buildType = null;
   else {
     game.buildType = type;
     game.selected = null;
     hideMenu();
   }
+  if (game.buildType) SFX.pick();
   if (fromClick) canvas.focus();
   updateCursor();
 }
@@ -2518,6 +2519,7 @@ function resetGame() {
   shake = 0;
   drag.down = false; drag.moved = false; drag.painted = false; drag.ctrl = false;
   paint.active = false; paint.broke = false;
+  resetWheel();
   ui.over.classList.add('hidden');
   ui.bossbar.classList.add('hidden');
   hideMenu();
@@ -2672,9 +2674,41 @@ window.addEventListener('pointercancel', () => {
   updateCursor();
 });
 
-let wheelAcc = 0, wheelAt = 0;
-canvas.addEventListener('wheel', e => {
+/* one mouse notch or a short trackpad swipe = one building slot */
+const WHEEL = { notch: 60, trackpadStep: 120, stepGap: 90, gestureGap: 300, maxTrackpadSteps: 2 };
+let wheelAcc = 0, wheelAt = 0, wheelStepAt = 0, wheelSteps = 0;
+function resetWheel() { wheelAcc = 0; wheelAt = 0; wheelStepAt = 0; wheelSteps = 0; }
+
+function wheelHotbar(e) {
+  const now = performance.now();
+  if (now - wheelAt > WHEEL.gestureGap) { wheelAcc = 0; wheelSteps = 0; }
+  wheelAt = now;
+  const dir = e.deltaY > 0 ? 1 : -1;
+  if (e.deltaMode !== 0 || Math.abs(e.deltaY) >= WHEEL.notch) {
+    wheelAcc = 0;
+    wheelStepAt = now;
+    wheelSteps = WHEEL.maxTrackpadSteps;
+    cycleBuild(dir);
+    return;
+  }
+  if (wheelSteps >= WHEEL.maxTrackpadSteps) return;
+  if (now - wheelStepAt < WHEEL.stepGap) return;
+  if (wheelAcc !== 0 && Math.sign(e.deltaY) !== Math.sign(wheelAcc)) wheelAcc = 0;
+  wheelAcc += e.deltaY;
+  if (Math.abs(wheelAcc) < WHEEL.trackpadStep) return;
+  wheelAcc = 0;
+  wheelStepAt = now;
+  wheelSteps++;
+  cycleBuild(dir);
+}
+
+window.addEventListener('wheel', e => {
+  if (game.over) return;
   e.preventDefault();
+  if (!ui.bmenu.classList.contains('hidden')) {
+    const r = ui.bmenu.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+  }
   if (e.ctrlKey || e.metaKey) {
     const before = screenToWorld(e.clientX, e.clientY);
     const factor = Math.exp(-e.deltaY * 0.0011);
@@ -2686,18 +2720,7 @@ canvas.addEventListener('wheel', e => {
     if (game.selected) updateMenu();
     return;
   }
-  let delta = e.deltaY;
-  if (e.deltaMode === 1) delta *= 16;
-  else if (e.deltaMode === 2) delta *= 100;
-  const now = performance.now();
-  if (now - wheelAt > 300) wheelAcc = 0;
-  wheelAt = now;
-  if (wheelAcc !== 0 && Math.sign(delta) !== Math.sign(wheelAcc)) wheelAcc = 0;
-  wheelAcc += delta;
-  if (Math.abs(wheelAcc) < 50) return;
-  const dir = wheelAcc > 0 ? 1 : -1;
-  wheelAcc = 0;
-  cycleBuild(dir);
+  wheelHotbar(e);
 }, { passive: false });
 
 window.addEventListener('keydown', e => {
