@@ -167,7 +167,9 @@ const cam = { x: CORE_CX, y: CORE_CY, zoom: 1 };
 const view = { w: window.innerWidth, h: window.innerHeight };
 const keys = new Set();
 const mouse = { x: 0, y: 0, wx: 0, wy: 0, tx: -1, ty: -1 };
-const drag = { down: false, moved: false, button: 0, sx: 0, sy: 0, lx: 0, ly: 0, ctrl: false };
+const drag = { down: false, moved: false, button: 0, sx: 0, sy: 0, lx: 0, ly: 0, ctrl: false, painted: false };
+const paint = { active: false, tx: -1, ty: -1, broke: false };
+let lastPlaceSfx = 0;
 
 function defaultGame() {
   return {
@@ -654,19 +656,45 @@ function pay(cost) {
   game.crystal -= cost.crystal || 0;
 }
 
-function tryPlace(tx, ty) {
-  if (!game.buildType) return;
+function tryPlace(tx, ty, quiet) {
+  if (!game.buildType) return 'stop';
   const type = game.buildType;
   const err = canBuildAt(type, tx, ty);
-  if (err) { SFX.error(); toast(err); return; }
+  if (err) {
+    if (!quiet) { SFX.error(); toast(err); }
+    return 'blocked';
+  }
   const cost = BUILD_DEFS[type].cost;
-  if (!canAfford(cost)) { SFX.error(); toast('Nicht genug Ressourcen'); return; }
+  if (!canAfford(cost)) {
+    if (!quiet) { SFX.error(); toast('Nicht genug Ressourcen'); }
+    return 'poor';
+  }
   pay(cost);
   addBuilding(type, tx, ty, 1);
   computeFlow();
   computePower();
-  SFX.place();
+  const now = performance.now();
+  if (!quiet || now - lastPlaceSfx > 70) { SFX.place(); lastPlaceSfx = now; }
   spawnParticles((tx + 0.5) * TILE, (ty + 0.5) * TILE, 10, BUILD_DEFS[type].color, 70);
+  return 'ok';
+}
+
+/* drag build: place every free tile on the line from (x0,y0) to (x1,y1) */
+function paintLine(x0, y0, x1, y1) {
+  if (!game.buildType || paint.broke) return;
+  let x = x0, y = y0;
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  for (let guard = 0; guard < 512; guard++) {
+    if (x === x1 && y === y1) return;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 < dx) { err += dx; y += sy; }
+    const r = tryPlace(x, y, true);
+    if (r === 'stop') return;
+    if (r === 'poor') { paint.broke = true; toast('Nicht genug Ressourcen'); return; }
+  }
 }
 
 function upgradeCost(b) {
@@ -2228,6 +2256,13 @@ function renderRings() {
 function renderGhost(t) {
   if (game.over) return;
   if (game.buildType && mouse.tx >= 0 && inBounds(mouse.tx, mouse.ty)) {
+    if (paint.active && drag.down) {
+      const bx = mouse.tx * TILE, by = mouse.ty * TILE;
+      ctx.strokeStyle = 'rgba(90,255,225,0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx + 1.5, by + 1.5, TILE - 3, TILE - 3);
+      return;
+    }
     const type = game.buildType;
     const err = canBuildAt(type, mouse.tx, mouse.ty);
     const ok = !err && canAfford(BUILD_DEFS[type].cost);
@@ -2467,6 +2502,8 @@ function resetGame() {
   occ = new Array(MAP_W * MAP_H).fill(null);
   flow = new Float32Array(MAP_W * MAP_H).fill(Infinity);
   shake = 0;
+  drag.down = false; drag.moved = false; drag.painted = false; drag.ctrl = false;
+  paint.active = false; paint.broke = false;
   ui.over.classList.add('hidden');
   ui.bossbar.classList.add('hidden');
   hideMenu();
@@ -2488,11 +2525,6 @@ function resetGame() {
 function handleCanvasClick(clientX, clientY) {
   if (game.over) return;
   const w = screenToWorld(clientX, clientY);
-  const tx = Math.floor(w.x / TILE), ty = Math.floor(w.y / TILE);
-  if (game.buildType) {
-    tryPlace(tx, ty);
-    return;
-  }
   let hit = null;
   for (const b of buildings) {
     if (b.dead) continue;
@@ -2505,14 +2537,16 @@ function handleCanvasClick(clientX, clientY) {
 function cancelBuild() {
   game.buildType = null;
   game.selected = null;
+  paint.active = false;
   hideMenu();
   updateCursor();
 }
 
 function updateCursor() {
   if (game.over) { canvas.style.cursor = 'default'; return; }
+  if (game.buildType) { canvas.style.cursor = 'crosshair'; return; }
   if (drag.down && drag.moved) { canvas.style.cursor = 'grabbing'; return; }
-  canvas.style.cursor = game.buildType ? 'crosshair' : 'grab';
+  canvas.style.cursor = 'grab';
 }
 
 canvas.addEventListener('pointerdown', e => {
@@ -2520,12 +2554,23 @@ canvas.addEventListener('pointerdown', e => {
   if (game.over) return;
   drag.down = true;
   drag.moved = false;
+  drag.painted = false;
   drag.button = e.button;
   drag.ctrl = e.ctrlKey && e.button === 0;
   drag.sx = e.clientX; drag.sy = e.clientY;
   drag.lx = e.clientX; drag.ly = e.clientY;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   if (e.button === 1) e.preventDefault();
+  if (e.button === 0 && !drag.ctrl && game.buildType) {
+    const w = screenToWorld(e.clientX, e.clientY);
+    const tx = Math.floor(w.x / TILE), ty = Math.floor(w.y / TILE);
+    paint.active = true;
+    paint.tx = tx; paint.ty = ty;
+    paint.broke = false;
+    drag.painted = true;
+    if (tryPlace(tx, ty) === 'poor') paint.broke = true;
+    updateCursor();
+  }
 });
 
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -2537,12 +2582,20 @@ window.addEventListener('pointermove', e => {
   mouse.tx = Math.floor(w.x / TILE);
   mouse.ty = Math.floor(w.y / TILE);
 
+  if (paint.active && drag.down) {
+    if (!game.buildType) paint.active = false;
+    else if (mouse.tx !== paint.tx || mouse.ty !== paint.ty) {
+      paintLine(paint.tx, paint.ty, mouse.tx, mouse.ty);
+      paint.tx = mouse.tx; paint.ty = mouse.ty;
+    }
+  }
+
   if (drag.down) {
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) {
       drag.moved = true;
       updateCursor();
     }
-    if (drag.moved) {
+    if (drag.moved && !drag.painted) {
       cam.x -= (e.clientX - drag.lx) / cam.zoom;
       cam.y -= (e.clientY - drag.ly) / cam.zoom;
       clampCamera();
@@ -2555,9 +2608,13 @@ window.addEventListener('pointermove', e => {
 window.addEventListener('pointerup', e => {
   if (!drag.down) return;
   const wasCtrl = drag.ctrl;
+  const wasPaint = drag.painted;
   drag.down = false;
   drag.ctrl = false;
+  drag.painted = false;
+  paint.active = false;
   updateCursor();
+  if (wasPaint) return;
   if (drag.moved) return;
   if (e.button === 2 || wasCtrl) { cancelBuild(); return; }
   if (e.button !== 0) return;
@@ -2569,6 +2626,8 @@ window.addEventListener('pointercancel', () => {
   drag.down = false;
   drag.moved = false;
   drag.ctrl = false;
+  drag.painted = false;
+  paint.active = false;
   updateCursor();
 });
 
@@ -2598,6 +2657,7 @@ window.addEventListener('keydown', e => {
   if (k === 'escape') {
     game.buildType = null;
     game.selected = null;
+    paint.active = false;
     hideMenu();
     return;
   }
@@ -2632,6 +2692,8 @@ window.addEventListener('blur', () => {
   drag.down = false;
   drag.moved = false;
   drag.ctrl = false;
+  drag.painted = false;
+  paint.active = false;
   updateCursor();
 });
 
