@@ -167,15 +167,14 @@ const cam = { x: CORE_CX, y: CORE_CY, zoom: 1 };
 const view = { w: window.innerWidth, h: window.innerHeight };
 const keys = new Set();
 const mouse = { x: 0, y: 0, wx: 0, wy: 0, tx: -1, ty: -1 };
-const drag = { down: false, moved: false, button: 0, sx: 0, sy: 0, lx: 0, ly: 0 };
+const drag = { down: false, moved: false, button: 0, sx: 0, sy: 0, lx: 0, ly: 0, ctrl: false };
 
 function defaultGame() {
   return {
     iron: 170, crystal: 40,
     wave: 1, phase: 'build', timer: BUILD_TIME,
     over: false, kills: 0,
-    buildType: null, selected: null,
-    coreFlash: 0
+    buildType: null, selected: null
   };
 }
 
@@ -668,7 +667,6 @@ function tryPlace(tx, ty) {
   computePower();
   SFX.place();
   spawnParticles((tx + 0.5) * TILE, (ty + 0.5) * TILE, 10, BUILD_DEFS[type].color, 70);
-  if (!keys.has('shift')) { /* keep selection for quick building */ }
 }
 
 function upgradeCost(b) {
@@ -849,8 +847,8 @@ function checkWaveEnd() {
 }
 
 /* ---------------- enemies ---------------- */
-function centerX(o) { return o.cx !== undefined && o.type !== undefined ? o.cx : o.x; }
-function centerY(o) { return o.cy !== undefined && o.type !== undefined ? o.cy : o.y; }
+function centerX(o) { return o.cx !== undefined ? o.cx : o.x; }
+function centerY(o) { return o.cy !== undefined ? o.cy : o.y; }
 
 function rectDistTo(x, y, b) {
   const nx = clamp(x, b.x, b.x + b.w);
@@ -1065,7 +1063,6 @@ function damageBuilding(b, amount) {
   b.hp -= amount;
   b.hit = 0.14;
   if (b.type === 'core') {
-    game.coreFlash = 0.4;
     shake = Math.max(shake, 3);
     if (b.hp <= 0) { b.hp = 0; gameOver(); }
     return;
@@ -1265,7 +1262,6 @@ function updateEffects(dt) {
     if (rings[i].life <= 0) rings.splice(i, 1);
   }
   shake = Math.max(0, shake - dt * 26);
-  if (game.coreFlash > 0) game.coreFlash -= dt;
 }
 
 /* ---------------- main update ---------------- */
@@ -1285,7 +1281,7 @@ function update(dt) {
     if (game.timer <= 0) { game.timer = 0; startWave(false); }
   }
 
-  updatePower();
+  computePower();
   updateSpawn(dt);
   updateBuildings(dt);
   updateEnemies(dt);
@@ -1297,8 +1293,6 @@ function update(dt) {
   checkWaveEnd();
   updateHUD();
 }
-
-function updatePower() { computePower(); }
 
 /* ---------------- camera ---------------- */
 function clampCamera() {
@@ -2325,6 +2319,7 @@ function pickType(type, fromClick) {
     hideMenu();
   }
   if (fromClick) canvas.focus();
+  updateCursor();
 }
 
 function updateBuilderButtons() {
@@ -2452,6 +2447,7 @@ function gameOver() {
   hideMenu();
   ui.overWaves.textContent = game.wave - 1;
   ui.over.classList.remove('hidden');
+  updateCursor();
   shake = 18;
   SFX.boom();
   spawnParticles(core.cx, core.cy, 80, '#ff6070', 300);
@@ -2482,6 +2478,7 @@ function resetGame() {
   cam.y = core.cy;
   cam.zoom = 1;
   clampCamera();
+  updateCursor();
   updateHUD();
 }
 
@@ -2509,6 +2506,13 @@ function cancelBuild() {
   game.buildType = null;
   game.selected = null;
   hideMenu();
+  updateCursor();
+}
+
+function updateCursor() {
+  if (game.over) { canvas.style.cursor = 'default'; return; }
+  if (drag.down && drag.moved) { canvas.style.cursor = 'grabbing'; return; }
+  canvas.style.cursor = game.buildType ? 'crosshair' : 'grab';
 }
 
 canvas.addEventListener('pointerdown', e => {
@@ -2517,6 +2521,7 @@ canvas.addEventListener('pointerdown', e => {
   drag.down = true;
   drag.moved = false;
   drag.button = e.button;
+  drag.ctrl = e.ctrlKey && e.button === 0;
   drag.sx = e.clientX; drag.sy = e.clientY;
   drag.lx = e.clientX; drag.ly = e.clientY;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -2535,7 +2540,7 @@ window.addEventListener('pointermove', e => {
   if (drag.down) {
     if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) {
       drag.moved = true;
-      canvas.style.cursor = 'grabbing';
+      updateCursor();
     }
     if (drag.moved) {
       cam.x -= (e.clientX - drag.lx) / cam.zoom;
@@ -2549,18 +2554,22 @@ window.addEventListener('pointermove', e => {
 
 window.addEventListener('pointerup', e => {
   if (!drag.down) return;
+  const wasCtrl = drag.ctrl;
   drag.down = false;
-  canvas.style.cursor = '';
+  drag.ctrl = false;
+  updateCursor();
   if (drag.moved) return;
-  if (e.button === 2) { cancelBuild(); return; }
+  if (e.button === 2 || wasCtrl) { cancelBuild(); return; }
   if (e.button !== 0) return;
+  if (document.elementFromPoint(e.clientX, e.clientY) !== canvas) return;
   handleCanvasClick(e.clientX, e.clientY);
 });
 
 window.addEventListener('pointercancel', () => {
   drag.down = false;
   drag.moved = false;
-  canvas.style.cursor = '';
+  drag.ctrl = false;
+  updateCursor();
 });
 
 canvas.addEventListener('wheel', e => {
@@ -2578,9 +2587,10 @@ canvas.addEventListener('wheel', e => {
 window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'enter'].includes(k)) e.preventDefault();
-  if (k === 'enter') {
-    if (game.over) { resetGame(); return; }
-    if (game.phase === 'build') { startWave(true); initAudio(); return; }
+  if (k === 'enter' || k === ' ') {
+    if (game.over) { if (k === 'enter') resetGame(); return; }
+    if (game.phase === 'build') { startWave(true); initAudio(); }
+    return;
   }
   keys.add(k === ' ' ? ' ' : k);
   initAudio();
@@ -2589,10 +2599,6 @@ window.addEventListener('keydown', e => {
     game.buildType = null;
     game.selected = null;
     hideMenu();
-    return;
-  }
-  if (k === ' ') {
-    if (game.phase === 'build' && !game.over) { startWave(true); initAudio(); }
     return;
   }
   const n = parseInt(k, 10);
@@ -2621,7 +2627,13 @@ ui.bmSell.addEventListener('click', () => { if (game.selected) sellBuilding(game
 ui.restart.addEventListener('click', () => { initAudio(); resetGame(); });
 
 window.addEventListener('resize', () => { resize(); if (game.selected) updateMenu(); });
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('blur', () => {
+  keys.clear();
+  drag.down = false;
+  drag.moved = false;
+  drag.ctrl = false;
+  updateCursor();
+});
 
 /* ============================================================
    LOOP
