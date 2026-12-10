@@ -124,6 +124,7 @@ const SFX = {
   mine() { if (throttle('mine', 0.1)) tone(1250, 0.05, { type: 'triangle', vol: 0.025 }); },
   alarm() { if (throttle('alarm', 0.5)) { tone(540, 0.26, { type: 'square', vol: 0.05 }); setTimeout(() => tone(400, 0.3, { type: 'square', vol: 0.05 }), 260); } },
   hit() { if (throttle('hit', 0.05)) noiseBurst(0.04, { vol: 0.025, cut: 2800 }); },
+  pick() { if (throttle('pick', 0.04)) tone(700, 0.05, { type: 'square', vol: 0.03 }); },
   win() { tone(520, 0.12, { type: 'triangle', vol: 0.08 }); setTimeout(() => tone(660, 0.12, { type: 'triangle', vol: 0.08 }), 110); setTimeout(() => tone(880, 0.22, { type: 'triangle', vol: 0.08 }), 220); }
 };
 
@@ -2345,6 +2346,16 @@ function buildToolbar() {
   });
 }
 
+/* wheel hotbar: step through the building types like a Minecraft hotbar */
+function cycleBuild(dir) {
+  if (game.over) return;
+  const n = TYPES.length;
+  const i = TYPES.indexOf(game.buildType);
+  const next = i < 0 ? (dir > 0 ? 0 : n - 1) : (i + dir + n) % n;
+  pickType(TYPES[next]);
+  SFX.pick();
+}
+
 function pickType(type, fromClick) {
   initAudio();
   if (game.over) return;
@@ -2661,16 +2672,32 @@ window.addEventListener('pointercancel', () => {
   updateCursor();
 });
 
+let wheelAcc = 0, wheelAt = 0;
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  const before = screenToWorld(e.clientX, e.clientY);
-  const factor = Math.exp(-e.deltaY * 0.0011);
-  cam.zoom = clamp(cam.zoom * factor, 0.55, 1.9);
-  const after = screenToWorld(e.clientX, e.clientY);
-  cam.x += before.x - after.x;
-  cam.y += before.y - after.y;
-  clampCamera();
-  if (game.selected) updateMenu();
+  if (e.ctrlKey || e.metaKey) {
+    const before = screenToWorld(e.clientX, e.clientY);
+    const factor = Math.exp(-e.deltaY * 0.0011);
+    cam.zoom = clamp(cam.zoom * factor, 0.55, 1.9);
+    const after = screenToWorld(e.clientX, e.clientY);
+    cam.x += before.x - after.x;
+    cam.y += before.y - after.y;
+    clampCamera();
+    if (game.selected) updateMenu();
+    return;
+  }
+  let delta = e.deltaY;
+  if (e.deltaMode === 1) delta *= 16;
+  else if (e.deltaMode === 2) delta *= 100;
+  const now = performance.now();
+  if (now - wheelAt > 300) wheelAcc = 0;
+  wheelAt = now;
+  if (wheelAcc !== 0 && Math.sign(delta) !== Math.sign(wheelAcc)) wheelAcc = 0;
+  wheelAcc += delta;
+  if (Math.abs(wheelAcc) < 50) return;
+  const dir = wheelAcc > 0 ? 1 : -1;
+  wheelAcc = 0;
+  cycleBuild(dir);
 }, { passive: false });
 
 window.addEventListener('keydown', e => {
