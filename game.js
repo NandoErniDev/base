@@ -691,6 +691,7 @@ function paintLine(x0, y0, x1, y1) {
     const e2 = 2 * err;
     if (e2 > -dy) { err -= dy; x += sx; }
     if (e2 < dx) { err += dx; y += sy; }
+    if (tileUnderHUD(x, y)) continue;
     const r = tryPlace(x, y, true);
     if (r === 'stop') return;
     if (r === 'poor') { paint.broke = true; toast('Nicht genug Ressourcen'); return; }
@@ -2258,7 +2259,7 @@ function renderGhost(t) {
   if (game.buildType && mouse.tx >= 0 && inBounds(mouse.tx, mouse.ty)) {
     if (paint.active && drag.down) {
       const bx = mouse.tx * TILE, by = mouse.ty * TILE;
-      ctx.strokeStyle = 'rgba(90,255,225,0.6)';
+      ctx.strokeStyle = paint.broke ? 'rgba(255,190,90,0.7)' : 'rgba(90,255,225,0.6)';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(bx + 1.5, by + 1.5, TILE - 3, TILE - 3);
       return;
@@ -2347,6 +2348,8 @@ function buildToolbar() {
 function pickType(type, fromClick) {
   initAudio();
   if (game.over) return;
+  paint.active = false;
+  paint.broke = false;
   if (game.buildType === type) game.buildType = null;
   else {
     game.buildType = type;
@@ -2534,6 +2537,31 @@ function handleCanvasClick(clientX, clientY) {
   else { game.selected = null; hideMenu(); }
 }
 
+/* true when the pointer is over a HUD bar that lets clicks pass through */
+function overHUD(x, y) {
+  for (const id of ['topbar', 'bottombar']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+  }
+  if (!ui.bmenu.classList.contains('hidden')) {
+    const r = ui.bmenu.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+  }
+  return false;
+}
+
+/* true when a tile center sits behind a HUD bar or outside the visible area */
+function tileUnderHUD(tx, ty) {
+  const px = (tx + 0.5) * TILE;
+  const py = (ty + 0.5) * TILE;
+  const sx = (px - cam.x) * cam.zoom + view.w / 2;
+  const sy = (py - cam.y) * cam.zoom + view.h / 2;
+  if (sx < 8 || sy < 8 || sx > view.w - 8 || sy > view.h - 8) return true;
+  return overHUD(sx, sy);
+}
+
 function cancelBuild() {
   game.buildType = null;
   game.selected = null;
@@ -2561,14 +2589,14 @@ canvas.addEventListener('pointerdown', e => {
   drag.lx = e.clientX; drag.ly = e.clientY;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   if (e.button === 1) e.preventDefault();
-  if (e.button === 0 && !drag.ctrl && game.buildType) {
+  if (e.button === 0 && !drag.ctrl && game.buildType && !overHUD(e.clientX, e.clientY)) {
     const w = screenToWorld(e.clientX, e.clientY);
     const tx = Math.floor(w.x / TILE), ty = Math.floor(w.y / TILE);
     paint.active = true;
     paint.tx = tx; paint.ty = ty;
     paint.broke = false;
     drag.painted = true;
-    if (tryPlace(tx, ty) === 'poor') paint.broke = true;
+    if (!tileUnderHUD(tx, ty) && tryPlace(tx, ty) === 'poor') paint.broke = true;
     updateCursor();
   }
 });
@@ -2584,7 +2612,9 @@ window.addEventListener('pointermove', e => {
 
   if (paint.active && drag.down) {
     if (!game.buildType) paint.active = false;
-    else if (mouse.tx !== paint.tx || mouse.ty !== paint.ty) {
+    else if (overHUD(e.clientX, e.clientY)) {
+      paint.tx = mouse.tx; paint.ty = mouse.ty;
+    } else if (mouse.tx !== paint.tx || mouse.ty !== paint.ty) {
       paintLine(paint.tx, paint.ty, mouse.tx, mouse.ty);
       paint.tx = mouse.tx; paint.ty = mouse.ty;
     }
